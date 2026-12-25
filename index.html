@@ -283,6 +283,45 @@ footer>span:first-child{font-size:6px!important}
 
 
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/core":"/vendor/three/build/three.core.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<script>
+/* Parallel photo prefetch: the app requests photos one-by-one; prefetch them all as soon as the config arrives. */
+(function () {
+  var origFetch = window.fetch.bind(window);
+  var photoCache = new Map();
+  var started = false;
+  function startPrefetch(cfg) {
+    if (started || !cfg || !Array.isArray(cfg.photos)) return;
+    started = true;
+    cfg.photos.forEach(function (p) {
+      var src = p && p.src;
+      if (!src || photoCache.has(src)) return;
+      var pr = origFetch(src);
+      pr.catch(function () {});
+      photoCache.set(src, pr);
+    });
+  }
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || "";
+    var pathname = "";
+    try { pathname = new URL(url, location.href).pathname; } catch (e) {}
+    if (pathname === "/custom-config.json" || /\/custom-config\.json$/.test(pathname)) {
+      var p = origFetch(input, init);
+      p.then(function (res) {
+        try { res.clone().json().then(startPrefetch).catch(function () {}); } catch (e) {}
+      }).catch(function () {});
+      return p;
+    }
+    if (pathname.indexOf("/photos/") === 0) {
+      if (photoCache.has(url)) return photoCache.get(url);
+      var pr = origFetch(input, init);
+      pr.catch(function () {});
+      photoCache.set(url, pr);
+      return pr;
+    }
+    return origFetch(input, init);
+  };
+})();
+</script>
 <script type="module" src="/app.bundle.js"></script>
 <script>(function () {
   var MIN_D = 1.4, MAX_D = 60, MAX_FACTOR = 8;
